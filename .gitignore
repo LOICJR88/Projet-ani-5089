@@ -1,0 +1,10 @@
+Kits/
+build/
+Build/
+bin/
+obj/
+*.exe
+*.pdb
+*.obj
+*.mp4
+*.zip
