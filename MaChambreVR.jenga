@@ -1,0 +1,12 @@
+from Jenga import *
+
+with workspace("MaChambreVR", location="."):
+    configurations(["Debug", "Release"])
+    loadkit("R3D")
+    with project("MaChambreVR"):
+        consoleapp()
+        language("C++")
+        cppdialect("C++17")
+        location(".")
+        files(["src/**.cpp"])
+        user3d()
