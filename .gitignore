@@ -8,3 +8,5 @@ obj/
 *.obj
 *.mp4
 *.zip
+logs/
+.nkcode/

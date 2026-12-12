@@ -5,6 +5,7 @@
 #include "NKEvent/NkWindowEvent.h"
 #include "NKLogger/NkLog.h"
 #include "NKMath/NkFunctions.h"
+#include "NKTime/NkChrono.h"
 
 #include "NKRHI/Core/NkDeviceFactory.h"
 #include "NKRenderer/NkRenderer.h"
@@ -28,6 +29,44 @@ namespace {
 	};
 
 	constexpr float32 kProche = 0.05f;
+
+	constexpr bool kVsync = false;
+	constexpr uint32 kMaxMesures = 4000;  
+	constexpr uint64 kEchauffement = 30; 
+	constexpr float64 kBudget90HzMs = 11.1;
+
+	struct Mesures {
+		float64 ms[kMaxMesures];
+		uint32 n;
+		void Ajouter(float64 v) {
+			if (n < kMaxMesures) ms[n++] = v;
+		}
+	};
+	Mesures gPeriode = {};  
+	Mesures gTravail = {}; 
+
+	void Rapport(const char *nom, Mesures &m, float64 budgetMs) {
+		if (m.n < 2) {
+			logger.Infof("[MESURE] %s : pas assez d'images mesurees (%u)\n", nom, (unsigned)m.n);
+			return;
+		}
+		for (uint32 i = 1; i < m.n; ++i) {
+			const float64 v = m.ms[i];
+			uint32 j = i;
+			while (j > 0 && m.ms[j - 1] > v) {
+				m.ms[j] = m.ms[j - 1];
+				--j;
+			}
+			m.ms[j] = v;
+		}
+		uint32 depasse = 0;
+		for (uint32 i = 0; i < m.n; ++i) {
+			if (m.ms[i] > budgetMs) ++depasse;
+		}
+		logger.Infof("[MESURE] %s : %u images ; mediane %.2f ms ; p99 %.2f ms ; max %.2f ms ; au-dessus de %.1f ms : %u\n",
+					 nom, (unsigned)m.n, (double)m.ms[m.n / 2], (double)m.ms[(m.n * 99) / 100],
+					 (double)m.ms[m.n - 1], (double)budgetMs, (unsigned)depasse);
+	}
 
 	NkVec3f VersOeil(const nkxr::NkXrView &vue, const NkVec3f &monde) {
 		return vue.orientation.Conjugate() * (monde - vue.position);
@@ -139,7 +178,7 @@ int nkmain(const NkEntryState &state) {
 	cfg.width = 960;
 	cfg.height = 480;
 	cfg.centered = true;
-	cfg.vsync = true;
+	cfg.vsync = kVsync;
 	NkWindow fenetre(cfg);
 	if (!fenetre.IsValid()) {
 		logger.Errorf("[MaChambreVR] la fenetre n'a pas pu s'ouvrir\n");
@@ -172,16 +211,21 @@ int nkmain(const NkEntryState &state) {
 		NkDeviceFactory::Destroy(device);
 		return 4;
 	}
-	logger.Infof("[MaChambreVR] API graphique : %s ; systeme XR : %s\n", NkGraphicsApiName(devInit.api),
-				 session->GetSystemInfo().systemName);
+	logger.Infof("[MaChambreVR] API graphique : %s ; systeme XR : %s ; vsync : %s\n", NkGraphicsApiName(devInit.api),
+				 session->GetSystemInfo().systemName, kVsync ? "oui" : "non");
 
 	const float32 demi = (float32)devInit.width * 0.5f;
 	const Panneau panneaux[nkxr::NK_XR_EYE_COUNT] = { { 0.f, 0.f, demi, (float32)devInit.height },
 			                                  { demi, 0.f, demi, (float32)devInit.height } };
 	nkxr::NkXrView vues[nkxr::NK_XR_EYE_COUNT];
 	uint64 image = 0, vuesLocalisees = 0;
+	NkChrono chronoPeriode;  
+	NkChrono chronoTravail; 
 	bool tourne = true;
 	while (tourne && fenetre.IsOpen()) {
+		const NkElapsedTime periode = chronoPeriode.Reset();
+		if (image >= kEchauffement) gPeriode.Ajouter(periode.ToMilliseconds());
+
 		NkEvent *ev = nullptr;
 		while (NkEvents().PollEvent(ev)) {
 			if (ev->As<NkWindowCloseEvent>() != nullptr) tourne = false;
@@ -197,6 +241,7 @@ int nkmain(const NkEntryState &state) {
 		bool vuesOk = false;
 		nkxr::NkXrFrameState fs;
 		const bool xrImage = session->WaitFrame(fs);
+		(void)chronoTravail.Reset();  
 		if (xrImage) {
 			session->BeginFrame();
 			const nkxr::NkXrSpace scene(nkxr::NkXrSpaceType::NK_XR_SPACE_STAGE);
@@ -224,12 +269,17 @@ int nkmain(const NkEntryState &state) {
 			session->EndFrame(fe);
 		}
 
+		const NkElapsedTime travail = chronoTravail.Elapsed();
+		if (image >= kEchauffement) gTravail.Ajouter(travail.ToMilliseconds());
+
 		++image;
 		if (imagesMax != 0 && image >= imagesMax) tourne = false;
 	}
 
 	logger.Infof("[MaChambreVR] %llu images, vues localisees : %llu\n", (unsigned long long)image,
 				 (unsigned long long)vuesLocalisees);
+	Rapport("periode d'image", gPeriode, kBudget90HzMs);
+	Rapport("travail par image", gTravail, kBudget90HzMs);
 	nkxr::NkXrSession::Destroy(session);
 	NkRenderer::Destroy(rEcran);
 	NkDeviceFactory::Destroy(device);
