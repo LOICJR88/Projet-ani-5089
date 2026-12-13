@@ -9,4 +9,4 @@ obj/
 *.mp4
 *.zip
 logs/
-.nkcode/
+.nkcode/pyrightconfig.json
