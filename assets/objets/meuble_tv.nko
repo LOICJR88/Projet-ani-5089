@@ -1,0 +1,5 @@
+id meuble_tv
+nom "Meuble de la télévision"
+dimensions 0.46 0.50 0.50
+position 3.35 0.25 2.19
+placement provisoire
