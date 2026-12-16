@@ -26,3 +26,30 @@ Chaque chiffre avec sa machine, sa méthode et sa date.
 - La pose de la tête est celle du simulateur, sans prédiction mesurée ici.
 - Le travail par image comprend l'attente de l'affichage dans Present : il ne mesure pas le coût de calcul pur. Une mesure plus fine est prévue en S4.
 - Mesures prises sans casque, la scène étant dessinée en lignes 2D.
+
+
+## Mesure du 16 décembre 2026 : avec le son placé et l'interaction
+
+Même machine et même méthode que la mesure du 12 décembre : Release, synchronisation verticale coupée, simulateur, fenêtre de 960 × 480, 3 270 images mesurées (les 30 premières ignorées). La différence : la boucle joue maintenant le son placé (bruit rose en HRTF) et gère les objets, la saisie, la téléportation et le panneau. Pendant les essais, je n'ai attrapé aucun objet et je ne me suis pas téléporté.
+
+| Essai | Conditions | Médiane | p99 | Maximum | Images au-dessus de 11,1 ms |
+| --- | --- | --- | --- | --- | --- |
+| 1 | non contrôlées | 8,02 ms | 9,02 ms | 454,47 ms | 16 sur 3 270 |
+| 2 | non contrôlées | 8,33 ms | 16,55 ms | 1 394,68 ms | 42 sur 3 270 |
+| 3 | refait sans autre programme ouvert, sans toucher à la souris | 8,34 ms | 8,90 ms | 16,80 ms | 5 sur 3 270 |
+| 4 | idem | 8,34 ms | 16,42 ms | 17,42 ms | 48 sur 3 270 |
+
+Pour mémoire, la mesure du 12 décembre (sans son ni interaction, un seul essai) donnait une médiane de 8,33 ms, un p99 de 8,94 ms, un maximum de 16,98 ms et 8 images sur 3 276 au-dessus de 11,1 ms.
+
+### Ce que je lis
+
+- La médiane est stable à 8,0 à 8,3 ms sur les quatre essais, comme avant l'ajout du son. Pour une image ordinaire, je ne vois pas de coût supplémentaire.
+- Les essais 1 et 2 ont deux arrêts très longs (454 ms et 1 395 ms). Je ne sais pas leur cause. Ils ne sont pas revenus dans les essais 3 et 4, faits avec les autres programmes fermés : c'est compatible avec un effet de l'ordinateur à ce moment-là, mais je ne l'ai pas prouvé.
+- Les essais 3 et 4, faits dans les mêmes conditions, diffèrent : 5 images au-dessus du budget d'un côté, 48 de l'autre, avec un p99 de 8,90 ms puis de 16,42 ms. Dans l'essai 4, ces images durent environ le double de la normale (16 à 17 ms). Je pense à un créneau de 8,3 ms manqué de temps en temps, sans l'avoir vérifié.
+
+### Limites
+
+- La mesure d'avant le son n'a été faite qu'une fois : je ne peux donc pas dire si le son ou l'interaction modifie la fréquence des images longues.
+- Comme avant, le travail par image est mesuré après l'attente de l'image et il comprend l'attente de l'affichage dans `Present` : ce n'est pas un coût de calcul pur.
+- Réglage d'alimentation de l'ordinateur non relevé pendant ces essais.
+- Prochaine étape (S4) : répéter plusieurs essais avec et sans le son, avec la même méthode, pour voir si la queue change.
