@@ -12,7 +12,9 @@
 #include "NKRenderer/Tools/Render2D/NkRender2D.h"
 
 #include "NKXR/NKXR.h"
+#include "NKAudio/NkAudio.h"
 
+// Windows peut definir "interface" comme mot reserve : on le retire avant les en-tetes de l'equipe.
 #ifdef interface
 #undef interface
 #endif
@@ -25,6 +27,7 @@
 using namespace nkentseu;
 using namespace nkentseu::renderer;
 namespace nkxr = nkentseu::xr;
+namespace aud = nkentseu::audio;
 namespace inter = projet::interaction;
 namespace ui = projet::interface;
 
@@ -37,6 +40,7 @@ namespace {
                 float32 x, y, l, h;
         };
 
+        // Ce que la scene dessine a chaque image.
         struct Contexte {
                 const inter::SceneObjets *objets = nullptr;
                 ui::PanneauAide panneau;
@@ -87,6 +91,7 @@ namespace {
                                          (double)m.ms[m.n - 1], (double)budgetMs, (unsigned)depasse);
         }
 
+        // Conversions entre le repere de la piece (ce fichier) et celui de l'equipe (Franck).
         inter::Vec3 VersEquipe(const NkVec3f &m) {
                 return { piece::EquipeX(m.x, m.z), m.y, piece::EquipeZ(m.x, m.z) };
         }
@@ -155,6 +160,7 @@ namespace {
                 Segment(r2d, vue, p, d, a, couleur);
         }
 
+        // Boite filaire centree en c, demi-dimensions hx, hy, hz (repere de la piece).
         void Boite(NkRender2D *r2d, const nkxr::NkXrView &vue, const Panneau &p, const NkVec3f &c, float32 hx,
                            float32 hy, float32 hz, const NkVec4f &couleur) {
                 NkVec3f s[8];
@@ -167,6 +173,7 @@ namespace {
         }
 
         void DessinerOeil(NkRender2D *r2d, const nkxr::NkXrView &vueBrute, const Panneau &p, const Contexte &ctx) {
+                // La teleportation decale le monde : on decale la vue de la meme quantite.
                 nkxr::NkXrView vue = vueBrute;
                 vue.position = vue.position + ctx.decalage;
 
@@ -202,6 +209,15 @@ namespace {
                         Segment(r2d, vue, p, { xm, 0.01f, z }, { xm - longueur, 0.01f, z }, metre);
                 }
 
+                // Source sonore : petite croix orange au centre de la fenetre.
+                {
+                        const NkVec4f son = { 1.f, 0.55f, 0.10f, 1.f };
+                        const float32 sx = piece::kSonX, sy = piece::kSonY, sz = piece::kSonZ + 0.02f;
+                        Segment(r2d, vue, p, { sx - 0.08f, sy, sz }, { sx + 0.08f, sy, sz }, son);
+                        Segment(r2d, vue, p, { sx, sy - 0.08f, sz }, { sx, sy + 0.08f, sz }, son);
+                }
+
+                // Objets (description de Franck, repere de l'equipe).
                 if (ctx.objets != nullptr) {
                         for (const inter::ObjetInteractif &o : ctx.objets->Objets()) {
                                 const NkVec3f c = DepuisEquipe(o.position);
@@ -213,6 +229,7 @@ namespace {
                         }
                 }
 
+                // Panneau d'aide : un cadre vertical (texte a venir).
                 {
                         const NkVec3f c = DepuisEquipe(ctx.panneau.position);
                         const float32 hl = ctx.panneau.largeur * 0.5f, hh = ctx.panneau.hauteur * 0.5f;
@@ -222,6 +239,7 @@ namespace {
                                  { c.x + hl, c.y + hh, c.z }, { c.x - hl, c.y + hh, c.z }, couleur);
                 }
 
+                // Point vise au sol (destination de la teleportation).
                 if (ctx.cibleValide) {
                         const NkVec4f cyan = { 0.20f, 0.95f, 0.95f, 1.f };
                         const NkVec3f c = ctx.cible;
@@ -266,6 +284,7 @@ int nkmain(const NkEntryState &state) {
                 return 2;
         }
 
+        // Actions : l'application declare des intentions, le backend les lie au materiel.
         nkxr::NkXrActionSet actions;
         nkxr::NkXrActionDesc desc;
         desc.name = "viser";
@@ -301,6 +320,48 @@ int nkmain(const NkEntryState &state) {
         logger.Infof("[MaChambreVR] API graphique : %s ; systeme XR : %s ; vsync : %s\n", NkGraphicsApiName(devInit.api),
                                  session->GetSystemInfo().systemName, kVsync ? "oui" : "non");
 
+        // Son place : un bruit rose en boucle, genere dans le code, qui sort de la fenetre (HRTF).
+        // L'ecouteur reste fixe a l'origine, regardant vers -z ; c'est la position de la source qui est
+        // recalculee a chaque image dans le repere de la tete (comme VersOeil pour les yeux).
+        aud::AudioEngine &moteurSon = aud::AudioEngine::Instance();
+        aud::AudioSample echantillonSon;
+        aud::AudioHandle voixSon = aud::AUDIO_HANDLE_INVALID;
+        bool sonMoteurPret = false;
+        bool sonEchantillonPret = false;
+        bool sonActif = false;
+        {
+                aud::AudioEngineConfig cfgSon;
+                cfgSon.enableHrtf = true;
+                if (moteurSon.Initialize(cfgSon)) {
+                        sonMoteurPret = true;
+                        const bool hrtf = moteurSon.GenerateSyntheticHrtf();
+                        moteurSon.SetListenerPosition(0.f, 0.f, 0.f);
+                        moteurSon.SetListenerOrientation(0.f, 0.f, -1.f, 0.f, 1.f, 0.f);
+                        echantillonSon = aud::AudioGenerator::GenerateNoise(2.0f, aud::WaveformType::NOISE_PINK);
+                        sonEchantillonPret = true;
+                        aud::VoiceParams vp;
+                        vp.volume = 0.5f;
+                        vp.looping = true;
+                        vp.source3d.position[0] = 0.f;
+                        vp.source3d.position[1] = 0.f;
+                        vp.source3d.position[2] = -1.f;
+                        vp.source3d.positional = true;
+                        vp.source3d.useDoppler = false;
+                        vp.source3d.useHrtf = hrtf;
+                        vp.source3d.minDistance = 0.5f;
+                        vp.source3d.maxDistance = 8.0f;
+                        vp.source3d.rolloffFactor = 1.0f;
+                        voixSon = moteurSon.Play(echantillonSon, vp);
+                        sonActif = (voixSon != aud::AUDIO_HANDLE_INVALID);
+                        logger.Infof("[SON] moteur pret ; hrtf : %s ; voix : %s ; source en x %.2f y %.2f z %.2f\n",
+                                                 hrtf ? "oui" : "non", sonActif ? "oui" : "non", (double)piece::kSonX,
+                                                 (double)piece::kSonY, (double)piece::kSonZ);
+                } else {
+                        logger.Errorf("[SON] le moteur audio n'a pas pu demarrer\n");
+                }
+        }
+
+        // Objets decrits par Franck dans assets/objets/*.nko.
         inter::SceneObjets objets;
         {
                 const char *chemins[] = { "assets/objets", "../assets/objets", "../../assets/objets" };
@@ -362,6 +423,7 @@ int nkmain(const NkEntryState &state) {
                         if (vuesOk) {
                                 ++vuesLocalisees;
 
+                                // --- Interaction ---
                                 session->SyncActions();
                                 nkxr::NkXrActionStateBool sSelect, sGrab;
                                 session->GetActionStateBool(hSelect, sSelect);
@@ -371,7 +433,7 @@ int nkmain(const NkEntryState &state) {
                                 nkxr::NkXrPose visee;
                                 NkVec3f origineStage = tete;
                                 NkVec3f dirStage = vues[0].orientation * NkVec3f(0.f, 0.f, -1.f);
-                                int32 source = 0; 
+                                int32 source = 0; // 0 = tete, 1 = pose de visee de la main
                                 if (session->LocateActionPose(hVisee, scene, fs.predictedDisplayTime, visee)) {
                                         origineStage = visee.position;
                                         dirStage = visee.orientation * NkVec3f(0.f, 0.f, -1.f);
@@ -389,6 +451,7 @@ int nkmain(const NkEntryState &state) {
                                 rayon.origine = VersEquipe(origine);
                                 rayon.direction = DirVersEquipe(dirStage);
 
+                                // Teleportation par pointage.
                                 inter::Vec3 cibleEquipe;
                                 ctx.cibleValide = teleportation.Destination(rayon, cibleEquipe);
                                 if (ctx.cibleValide) ctx.cible = DepuisEquipe(cibleEquipe);
@@ -399,6 +462,7 @@ int nkmain(const NkEntryState &state) {
                                                                  (double)ctx.cible.z);
                                 }
 
+                                // Saisie et pose des objets.
                                 if (!objetTenu) {
                                         const auto sous = saisie.ObjetSousRayon(rayon, objets);
                                         ctx.survol = sous.has_value() ? *sous : std::string();
@@ -430,7 +494,20 @@ int nkmain(const NkEntryState &state) {
                                         }
                                 }
 
+                                // Panneau : lisible depuis la tete ?
                                 ctx.panneauLisible = ui::EstLisibleDepuis(ctx.panneau, VersEquipe(tete + ctx.decalage));
+
+                                // Son : position de la source dans le repere de la tete
+                                // (apres la teleportation de cette image).
+                                if (sonActif) {
+                                        const NkVec3f oreilles = tete + ctx.decalage;
+                                        const NkVec3f sourcePiece(piece::kSonX, piece::kSonY, piece::kSonZ);
+                                        const NkVec3f rel = vues[0].orientation.Conjugate() * (sourcePiece - oreilles);
+                                        moteurSon.SetSourcePosition(voixSon, rel.x, rel.y, rel.z);
+                                        if (image % 120 == 0)
+                                                logger.Infof("[SON] source dans le repere de la tete : x %.2f y %.2f z %.2f\n",
+                                                                         (double)rel.x, (double)rel.y, (double)rel.z);
+                                }
                         }
                 }
 
@@ -465,6 +542,11 @@ int nkmain(const NkEntryState &state) {
                                  (unsigned long long)vuesLocalisees);
         Rapport("periode d'image", gPeriode, kBudget90HzMs);
         Rapport("travail par image", gTravail, kBudget90HzMs);
+
+        if (sonActif) moteurSon.Stop(voixSon);
+        if (sonEchantillonPret) aud::AudioLoader::Free(echantillonSon);
+        if (sonMoteurPret) moteurSon.Shutdown();
+
         nkxr::NkXrSession::Destroy(session);
         NkRenderer::Destroy(rEcran);
         NkDeviceFactory::Destroy(device);
