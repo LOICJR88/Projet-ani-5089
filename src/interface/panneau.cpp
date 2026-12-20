@@ -7,8 +7,8 @@ namespace projet::interface {
 
 PanneauAide CreerPanneauAccueil() {
     return {{1.855F, 1.65F, 0.12F}, 0.9F, 0.55F, 2.5F,
-            {"Bienvenue dans la chambre", "Pointez au sol pour vous deplacer.",
-             "Saisissez un objet pour le deplacer.", "Relachez pour le poser."}};
+            {"Bienvenue dans la chambre", "Clic gauche = se téléporter",
+             "Clic droit maintenu = déplacer un objet"}};
 }
 
 std::string TexteDuPanneau(const PanneauAide &panneau) {

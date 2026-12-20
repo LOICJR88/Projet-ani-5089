@@ -156,6 +156,7 @@ bool SaisieObjets::Poser(const std::string &id, SceneObjets &scene) const {
         return candidat.id == id;
     });
     if (objet == scene.Objets().end() || !objet->saisi) return false;
+    objet->position.y = objet->dimensions.hauteur * 0.5F;
     objet->saisi = false;
     return true;
 }
