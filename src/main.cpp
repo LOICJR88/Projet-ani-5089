@@ -139,9 +139,9 @@ namespace {
                 return true;
         }
 
-        void Segment(NkRender2D *r2d, const nkxr::NkXrView &vue, const Panneau &p, const NkVec3f &a, const NkVec3f &b,
-                                 const NkVec4f &couleur) {
-                NkVec3f la = VersOeil(vue, a), lb = VersOeil(vue, b);
+        // Trace un segment dont les extremites sont DEJA exprimees dans le repere de l'oeil.
+        void SegmentLocal(NkRender2D *r2d, const nkxr::NkXrView &vue, const Panneau &p, NkVec3f la, NkVec3f lb,
+                                          const NkVec4f &couleur) {
                 const bool aDevant = la.z <= -kProche, bDevant = lb.z <= -kProche;
                 if (!aDevant && !bDevant) return;
                 if (!aDevant || !bDevant) {
@@ -153,6 +153,11 @@ namespace {
                 if (CouperAuPanneau(p, ea, eb)) r2d->DrawLine(ea, eb, couleur, 2.f);
         }
 
+        void Segment(NkRender2D *r2d, const nkxr::NkXrView &vue, const Panneau &p, const NkVec3f &a, const NkVec3f &b,
+                                 const NkVec4f &couleur) {
+                SegmentLocal(r2d, vue, p, VersOeil(vue, a), VersOeil(vue, b), couleur);
+        }
+
         void Quad(NkRender2D *r2d, const nkxr::NkXrView &vue, const Panneau &p, const NkVec3f &a, const NkVec3f &b,
                           const NkVec3f &c, const NkVec3f &d, const NkVec4f &couleur) {
                 Segment(r2d, vue, p, a, b, couleur);
@@ -162,15 +167,17 @@ namespace {
         }
 
         // Boite filaire centree en c, demi-dimensions hx, hy, hz (repere de la piece).
+        // Les 8 coins sont ramenes dans le repere de l'oeil UNE seule fois ; les 12 aretes reutilisent ces points.
         void Boite(NkRender2D *r2d, const nkxr::NkXrView &vue, const Panneau &p, const NkVec3f &c, float32 hx,
                            float32 hy, float32 hz, const NkVec4f &couleur) {
-                NkVec3f s[8];
+                NkVec3f l[8];
                 for (int32 i = 0; i < 8; ++i)
-                        s[i] = NkVec3f(c.x + ((i & 1) ? hx : -hx), c.y + ((i & 2) ? hy : -hy), c.z + ((i & 4) ? hz : -hz));
+                        l[i] = VersOeil(vue, NkVec3f(c.x + ((i & 1) ? hx : -hx), c.y + ((i & 2) ? hy : -hy),
+                                                                                 c.z + ((i & 4) ? hz : -hz)));
                 const int32 bits[3] = { 1, 2, 4 };
                 for (int32 i = 0; i < 8; ++i)
                         for (int32 k = 0; k < 3; ++k)
-                                if (!(i & bits[k])) Segment(r2d, vue, p, s[i], s[i | bits[k]], couleur);
+                                if (!(i & bits[k])) SegmentLocal(r2d, vue, p, l[i], l[i | bits[k]], couleur);
         }
 
         void DessinerOeil(NkRender2D *r2d, const nkxr::NkXrView &vueBrute, const Panneau &p, const Contexte &ctx) {

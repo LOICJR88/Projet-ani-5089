@@ -80,3 +80,29 @@ Moyenne des médianes : 0,200 ms à deux yeux, 0,107 ms à un œil, soit un rapp
 - Le chronomètre couvre la préparation des traits côté processeur. Le travail de la carte graphique, qui part avec `Present`, n'est pas mesuré.
 - Le mode à un œil remplit encore la moitié droite avec une couleur unie : ce petit coût est compté dans le temps « un œil ».
 - Le simulateur dessine des traits 2D : sur un casque réel, avec un rendu 3D, le coût de la stéréo serait à remesurer.
+
+
+## Optimisation du 23 décembre 2026 : les coins des boîtes calculés une fois
+
+Constat de départ : pour chaque objet, `Boite` dessinait 12 arêtes et chaque arête ramenait ses deux extrémités dans le repère de l'œil, soit 24 transformations pour une boîte qui n'a que 8 coins. Changement : les 8 coins sont ramenés dans le repère de l'œil une seule fois, et les 12 arêtes réutilisent ces points (nouvelle fonction `SegmentLocal`). Le dessin à l'écran n'est pas censé changer.
+
+Méthode : le même chronomètre que pour la stéréo (préparation du dessin, deux yeux, côté processeur, sans l'attente de `Present`), Release, 3 270 images par essai, mêmes conditions que la mesure de stéréo, ancien et nouvel exécutable lancés en alternance, trois fois chacun. L'ancien exécutable est celui du commit 87effe2.
+
+| Essai | Médiane avant | Médiane après | p99 avant | p99 après |
+| --- | --- | --- | --- | --- |
+| 1 | 0,208 ms | 0,152 ms | 0,296 ms | 0,231 ms |
+| 2 | 0,205 ms | 0,180 ms | 0,263 ms | 0,242 ms |
+| 3 | 0,206 ms | 0,169 ms | 0,278 ms | 0,241 ms |
+
+Moyenne des médianes : 0,206 ms avant, 0,167 ms après, soit environ 19 % de moins (de 12 % à 27 % selon l'essai). Moyenne des p99 : 0,279 ms avant, 0,238 ms après.
+
+### Ce que je lis
+
+- Le gain existe : dans les trois paires, la version modifiée est la plus rapide, et la pire médiane « après » (0,180 ms) est meilleure que la meilleure « avant » (0,205 ms).
+- Il est petit en valeur absolue : 0,04 ms par image, soit environ 0,5 % d'une image de 8,33 ms. Il ne change rien à la durée de l'image, qui reste dictée par l'écran à 120 Hz.
+
+### Limites
+
+- Trois paires seulement, et l'ancienne version passait toujours en premier dans chaque paire : un effet d'ordre ne peut pas être exclu.
+- La mesure ne concerne que la préparation des traits côté processeur, pas le travail de la carte graphique.
+- Les objets visibles dans la scène de test étaient les cinq objets de Franck, avec la tête dans sa position de départ : le gain dépend du nombre d'objets dessinés.
