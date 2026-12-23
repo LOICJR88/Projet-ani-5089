@@ -53,3 +53,30 @@ Pour mémoire, la mesure du 12 décembre (sans son ni interaction, un seul essai
 - Comme avant, le travail par image est mesuré après l'attente de l'image et il comprend l'attente de l'affichage dans `Present` : ce n'est pas un coût de calcul pur.
 - Réglage d'alimentation de l'ordinateur non relevé pendant ces essais.
 - Prochaine étape (S4) : répéter plusieurs essais avec et sans le son, avec la même méthode, pour voir si la queue change.
+
+
+## Mesure du 23 décembre 2026 : coût de la stéréo
+
+Objectif de S4 : mesurer ce que coûte le second œil. La période de l'image entière ne peut pas le montrer : elle reste à 8,33 ms quel que soit le dessin, avec un seul œil comme avec deux (médiane de 8,32 ms avec un œil, 8,34 ms avec deux). L'écran de l'ordinateur tourne à 120 Hz (la carte Intel UHD 630 pilote l'affichage), ce qui est cohérent avec ces 8,33 ms, sans que je l'aie prouvé. J'ai donc ajouté un chronomètre autour du seul dessin des deux yeux dans la boucle, sans l'attente de `Present`.
+
+Méthode : Release, synchronisation verticale coupée, simulateur, fenêtre de 960 × 480, 3 270 images mesurées par essai (les 30 premières ignorées), son et interaction actifs, rien d'autre d'ouvert pendant les essais, souris immobile. L'option de lancement `--un-oeil` ne dessine que l'œil gauche (la moitié droite est remplie d'une couleur unie). Trois essais de chaque mode, en alternant.
+
+| Essai | Médiane deux yeux | Médiane un œil | Rapport |
+| --- | --- | --- | --- |
+| 1 | 0,189 ms | 0,106 ms | 1,78 |
+| 2 | 0,205 ms | 0,107 ms | 1,92 |
+| 3 | 0,205 ms | 0,108 ms | 1,90 |
+
+Moyenne des médianes : 0,200 ms à deux yeux, 0,107 ms à un œil, soit un rapport d'environ 1,87. Le p99 est de 0,287 à 0,302 ms à deux yeux et de 0,163 à 0,164 ms à un œil. Le maximum le plus haut est de 0,427 ms.
+
+### Ce que je lis
+
+- Le second œil coûte presque autant que le premier : le dessin à deux yeux prend environ 1,9 fois le dessin d'un seul œil. D'après le cours, la stéréo coûte de 1,5 à 1,8 fois ; ma valeur est un peu au-dessus, mais je mesure autre chose (la préparation de traits 2D côté processeur, pas un rendu 3D complet).
+- Ce coût est faible devant le budget : 0,2 ms pour deux yeux, soit environ 2,4 % d'une image de 8,33 ms et 1,8 % du budget de 11,1 ms.
+
+### Limites
+
+- Deux essais à un œil, faits juste avant la série avec le même code, ont donné 0,092 et 0,093 ms. D'une série à l'autre, la médiane varie d'environ 15 % : le rapport est donc plutôt de 1,8 à 2,2.
+- Le chronomètre couvre la préparation des traits côté processeur. Le travail de la carte graphique, qui part avec `Present`, n'est pas mesuré.
+- Le mode à un œil remplit encore la moitié droite avec une couleur unie : ce petit coût est compté dans le temps « un œil ».
+- Le simulateur dessine des traits 2D : sur un casque réel, avec un rendu 3D, le coût de la stéréo serait à remesurer.

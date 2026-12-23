@@ -67,6 +67,7 @@ namespace {
         };
         Mesures gPeriode = {};
         Mesures gTravail = {};
+        Mesures gDessin = {};
 
         void Rapport(const char *nom, Mesures &m, float64 budgetMs) {
                 if (m.n < 2) {
@@ -86,7 +87,7 @@ namespace {
                 for (uint32 i = 0; i < m.n; ++i) {
                         if (m.ms[i] > budgetMs) ++depasse;
                 }
-                logger.Infof("[MESURE] %s : %u images ; mediane %.2f ms ; p99 %.2f ms ; max %.2f ms ; au-dessus de %.1f ms : %u\n",
+                logger.Infof("[MESURE] %s : %u images ; mediane %.3f ms ; p99 %.3f ms ; max %.3f ms ; au-dessus de %.1f ms : %u\n",
                                          nom, (unsigned)m.n, (double)m.ms[m.n / 2], (double)m.ms[(m.n * 99) / 100],
                                          (double)m.ms[m.n - 1], (double)budgetMs, (unsigned)depasse);
         }
@@ -258,10 +259,20 @@ namespace {
                 return 0;
         }
 
+        // Option de lancement sans valeur, par exemple --un-oeil.
+        bool LireOption(const NkEntryState &state, const char *nom) {
+                for (usize i = 0; i < state.args.Size(); ++i) {
+                        if (state.args[i] == nom) return true;
+                }
+                return false;
+        }
+
 }
 
 int nkmain(const NkEntryState &state) {
         const uint64 imagesMax = LireImages(state);
+        // Mesure de S4 : avec --un-oeil, seul l'oeil gauche est dessine (l'autre moitie reste vide).
+        const bool unOeil = LireOption(state, "--un-oeil");
 
         NkWindowConfig cfg;
         cfg.title = "MaChambreVR (NKXR + NKRenderer)";
@@ -317,8 +328,9 @@ int nkmain(const NkEntryState &state) {
                 NkDeviceFactory::Destroy(device);
                 return 4;
         }
-        logger.Infof("[MaChambreVR] API graphique : %s ; systeme XR : %s ; vsync : %s\n", NkGraphicsApiName(devInit.api),
-                                 session->GetSystemInfo().systemName, kVsync ? "oui" : "non");
+        logger.Infof("[MaChambreVR] API graphique : %s ; systeme XR : %s ; vsync : %s ; yeux dessines : %s\n",
+                                 NkGraphicsApiName(devInit.api), session->GetSystemInfo().systemName, kVsync ? "oui" : "non",
+                                 unOeil ? "un seul (gauche)" : "deux");
 
         // Son place : un bruit rose en boucle, genere dans le code, qui sort de la fenetre (HRTF).
         // L'ecouteur reste fixe a l'origine, regardant vers -z ; c'est la position de la source qui est
@@ -390,6 +402,7 @@ int nkmain(const NkEntryState &state) {
         uint64 image = 0, vuesLocalisees = 0;
         NkChrono chronoPeriode;
         NkChrono chronoTravail;
+        NkChrono chronoDessin;
         bool tourne = true;
 
         bool objetTenu = false;
@@ -513,13 +526,20 @@ int nkmain(const NkEntryState &state) {
 
                 if (rEcran->BeginFrame()) {
                         if (auto *r2d = rEcran->GetRender2D()) {
+                                // Chronometre du dessin seul : preparation des traits, sans l'attente de Present.
+                                (void)chronoDessin.Reset();
                                 for (uint32 oeil = 0; oeil < nkxr::NK_XR_EYE_COUNT; ++oeil) {
-                                        if (vuesOk)
+                                        if (vuesOk && unOeil && oeil == 1)
+                                                r2d->FillRect({ panneaux[oeil].x, panneaux[oeil].y, panneaux[oeil].l, panneaux[oeil].h },
+                                                                          { 0.06f, 0.07f, 0.10f, 1.f });
+                                        else if (vuesOk)
                                                 DessinerOeil(r2d, vues[oeil], panneaux[oeil], ctx);
                                         else
                                                 r2d->FillRect({ panneaux[oeil].x, panneaux[oeil].y, panneaux[oeil].l, panneaux[oeil].h },
                                                                           { 0.2f, 0.05f, 0.05f, 1.f });
                                 }
+                                const NkElapsedTime dessin = chronoDessin.Elapsed();
+                                if (image >= kEchauffement) gDessin.Ajouter(dessin.ToMilliseconds());
                         }
                         rEcran->Present();
                         rEcran->EndFrame();
@@ -540,8 +560,9 @@ int nkmain(const NkEntryState &state) {
 
         logger.Infof("[MaChambreVR] %llu images, vues localisees : %llu\n", (unsigned long long)image,
                                  (unsigned long long)vuesLocalisees);
-        Rapport("periode d'image", gPeriode, kBudget90HzMs);
-        Rapport("travail par image", gTravail, kBudget90HzMs);
+        Rapport(unOeil ? "periode d'image, un oeil" : "periode d'image, deux yeux", gPeriode, kBudget90HzMs);
+        Rapport(unOeil ? "travail par image, un oeil" : "travail par image, deux yeux", gTravail, kBudget90HzMs);
+        Rapport(unOeil ? "preparation du dessin, un oeil" : "preparation du dessin, deux yeux", gDessin, kBudget90HzMs);
 
         if (sonActif) moteurSon.Stop(voixSon);
         if (sonEchantillonPret) aud::AudioLoader::Free(echantillonSon);
