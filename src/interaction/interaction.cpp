@@ -2,10 +2,7 @@
 
 #include "NKFileSystem/NkDirectory.h"
 #include "NKFileSystem/NkFile.h"
-
-#include <cmath>
-#include <cstdlib>
-#include <cstring>
+#include "NKMath/NkFunctions.h"
 
 namespace projet::interaction {
 namespace {
@@ -21,7 +18,7 @@ bool IntersecteBoite(const Rayon &rayon, const ObjetInteractif &objet, float &di
     float proche = 0.0F;
     float loin = 1.0e30F;
     for (int axe = 0; axe < 3; ++axe) {
-        if (std::fabs(direction[axe]) < 0.000001F) {
+        if (nkentseu::math::NkFabs(direction[axe]) < 0.000001F) {
             if (origine[axe] < minimum[axe] || origine[axe] > maximum[axe]) return false;
             continue;
         }
@@ -39,11 +36,11 @@ bool IntersecteBoite(const Rayon &rayon, const ObjetInteractif &objet, float &di
 
 bool LireNombre(const char *&curseur, float &valeur) {
     while (*curseur == ' ' || *curseur == '\t') ++curseur;
-    char *fin = nullptr;
-    valeur = std::strtof(curseur, &fin);
-    if (fin == curseur) return false;
-    curseur = fin;
-    return true;
+    const char *debut = curseur;
+    while (*curseur && *curseur != ' ' && *curseur != '\t') ++curseur;
+    if (curseur == debut) return false;
+    const nkentseu::NkString nombre(debut, static_cast<nkentseu::NkString::SizeType>(curseur - debut));
+    return nombre.ToFloat(valeur);
 }
 
 bool LireObjet(const char *fichier, ObjetInteractif &objet, nkentseu::NkString &erreur) {
@@ -64,14 +61,14 @@ bool LireObjet(const char *fichier, ObjetInteractif &objet, nkentseu::NkString &
         while (*curseur && *curseur != '\r' && *curseur != '\n') ++curseur;
         const nkentseu::NkString ligne(debut, static_cast<nkentseu::NkString::SizeType>(curseur - debut));
         const char *texte = ligne.CStr();
-        if (std::strncmp(texte, "id ", 3) == 0) {
+        if (ligne.StartsWith("id ")) {
             texte += 3;
             while (*texte == ' ' || *texte == '\t') ++texte;
             const char *fin = texte;
             while (*fin && *fin != ' ' && *fin != '\t') ++fin;
             objet.id = nkentseu::NkString(texte, static_cast<nkentseu::NkString::SizeType>(fin - texte));
             idLu = objet.id.Length() != 0;
-        } else if (std::strncmp(texte, "nom ", 4) == 0) {
+        } else if (ligne.StartsWith("nom ")) {
             texte += 4;
             while (*texte == ' ' || *texte == '\t') ++texte;
             if (*texte == '"') {
@@ -80,12 +77,12 @@ bool LireObjet(const char *fichier, ObjetInteractif &objet, nkentseu::NkString &
                 objet.nom = nkentseu::NkString(debutNom, static_cast<nkentseu::NkString::SizeType>(texte - debutNom));
                 nomLu = objet.nom.Length() != 0;
             }
-        } else if (std::strncmp(texte, "dimensions ", 11) == 0) {
+        } else if (ligne.StartsWith("dimensions ")) {
             texte += 11;
             dimensionsLues = LireNombre(texte, objet.dimensions.largeur) &&
                              LireNombre(texte, objet.dimensions.hauteur) &&
                              LireNombre(texte, objet.dimensions.profondeur);
-        } else if (std::strncmp(texte, "position ", 9) == 0) {
+        } else if (ligne.StartsWith("position ")) {
             texte += 9;
             positionLue = LireNombre(texte, objet.position.x) &&
                           LireNombre(texte, objet.position.y) &&
