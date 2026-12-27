@@ -29,7 +29,7 @@ using namespace nkentseu::renderer;
 namespace nkxr = nkentseu::xr;
 namespace aud = nkentseu::audio;
 namespace inter = projet::interaction;
-namespace ui = projet::interface;
+namespace ui = projet::panneau;
 
 static void ConfigureAppData(NkAppData &d) { d.appName = "MaChambreVR"; }
 NK_REGISTER_ENTRY_APPDATA_UPDATER(ConfigureAppData)
@@ -48,7 +48,7 @@ namespace {
                 NkVec3f decalage{ 0.f, 0.f, 0.f };
                 bool cibleValide = false;
                 NkVec3f cible{ 0.f, 0.f, 0.f };
-                std::string survol;
+                NkString survol;
         };
 
         constexpr float32 kProche = 0.05f;
@@ -384,15 +384,15 @@ int nkmain(const NkEntryState &state) {
         inter::SceneObjets objets;
         {
                 const char *chemins[] = { "assets/objets", "../assets/objets", "../../assets/objets" };
-                std::string erreur;
+                NkString erreur;
                 bool chargees = false;
                 for (const char *chemin : chemins) {
                         if (objets.ChargerDepuisDossier(chemin, erreur)) { chargees = true; break; }
                 }
                 if (chargees)
-                        logger.Infof("[OBJETS] %u objets charges\n", (unsigned)objets.Objets().size());
+                        logger.Infof("[OBJETS] %u objets charges\n", (unsigned)objets.Objets().Size());
                 else
-                        logger.Errorf("[OBJETS] chargement impossible : %s\n", erreur.c_str());
+                        logger.Errorf("[OBJETS] chargement impossible : %s\n", erreur.CStr());
         }
         const inter::SaisieObjets saisie;
         const inter::TeleportationParPointage teleportation;
@@ -400,7 +400,7 @@ int nkmain(const NkEntryState &state) {
         Contexte ctx;
         ctx.objets = &objets;
         ctx.panneau = ui::CreerPanneauAccueil();
-        logger.Infof("[PANNEAU] %s\n", ui::TexteDuPanneau(ctx.panneau).c_str());
+        logger.Infof("[PANNEAU] %s\n", ui::TexteDuPanneau(ctx.panneau).CStr());
 
         const float32 demi = (float32)devInit.width * 0.5f;
         const Panneau panneaux[nkxr::NK_XR_EYE_COUNT] = { { 0.f, 0.f, demi, (float32)devInit.height },
@@ -413,7 +413,7 @@ int nkmain(const NkEntryState &state) {
         bool tourne = true;
 
         bool objetTenu = false;
-        std::string idTenu;
+        NkString idTenu;
         float32 distanceSaisie = 1.f;
         int32 sourceVisee = -1;
         while (tourne && fenetre.IsOpen()) {
@@ -484,22 +484,24 @@ int nkmain(const NkEntryState &state) {
 
                                 // Saisie et pose des objets.
                                 if (!objetTenu) {
-                                        const auto sous = saisie.ObjetSousRayon(rayon, objets);
-                                        ctx.survol = sous.has_value() ? *sous : std::string();
-                                        if (sous.has_value() && sGrab.current) {
+                                        NkString sous;
+                                        const bool objetSousRayon = saisie.ObjetSousRayon(rayon, objets, sous);
+                                        if (objetSousRayon) ctx.survol = sous;
+                                        else ctx.survol.Clear();
+                                        if (objetSousRayon && sGrab.current) {
                                                 for (const inter::ObjetInteractif &o : objets.Objets()) {
-                                                        if (o.id != *sous) continue;
+                                                        if (o.id != sous) continue;
                                                         distanceSaisie = (DepuisEquipe(o.position) - origine).Len();
                                                 }
                                                 const NkVec3f main = origine + dirStage * distanceSaisie;
-                                                if (saisie.Saisir(*sous, VersEquipe(main), objets)) {
+                                                if (saisie.Saisir(sous, VersEquipe(main), objets)) {
                                                         objetTenu = true;
-                                                        idTenu = *sous;
-                                                        logger.Infof("[SAISIE] objet attrape : %s\n", idTenu.c_str());
+                                                        idTenu = sous;
+                                                        logger.Infof("[SAISIE] objet attrape : %s\n", idTenu.CStr());
                                                 }
                                         }
                                 } else {
-                                        ctx.survol.clear();
+                                        ctx.survol.Clear();
                                         const NkVec3f main = origine + dirStage * distanceSaisie;
                                         saisie.MettreAJourMain(VersEquipe(main), objets);
                                         if (!sGrab.current) {
@@ -508,7 +510,7 @@ int nkmain(const NkEntryState &state) {
                                                         if (o.id != idTenu) continue;
                                                         const NkVec3f c = DepuisEquipe(o.position);
                                                         logger.Infof("[SAISIE] objet pose : %s en x %.2f y %.2f z %.2f (piece)\n",
-                                                                                 idTenu.c_str(), (double)c.x, (double)c.y, (double)c.z);
+                                                                                 idTenu.CStr(), (double)c.x, (double)c.y, (double)c.z);
                                                 }
                                                 objetTenu = false;
                                         }
