@@ -239,60 +239,54 @@ namespace {
                         }
                 }
 
-                // Panneau d'aide : cadre et texte projetes pour chaque oeil.
+                // Panneau d'aide : toujours tourne vers l'oeil (autour de l'axe vertical).
                 {
                         const NkVec3f c = DepuisEquipe(ctx.panneau.position);
                         const float32 hl = ctx.panneau.largeur * 0.5f, hh = ctx.panneau.hauteur * 0.5f;
                         const NkVec4f couleur = ctx.panneauLisible ? NkVec4f{ 0.30f, 0.90f, 0.60f, 1.f }
                                                                    : NkVec4f{ 0.50f, 0.50f, 0.55f, 1.f };
-                        Quad(r2d, vue, p, { c.x - hl, c.y - hh, c.z }, { c.x + hl, c.y - hh, c.z },
-                                 { c.x + hl, c.y + hh, c.z }, { c.x - hl, c.y + hh, c.z }, couleur);
+                        // "Droite" du panneau vue de l'oeil, dans le plan horizontal.
+                        const float32 vx = vue.position.x - c.x, vz = vue.position.z - c.z;
+                        const float32 norme = NkSqrt(vx * vx + vz * vz);
+                        float32 rx = 1.f, rz = 0.f;
+                        if (norme > 0.001f) { rx = vz / norme; rz = -vx / norme; }
+                        const NkVec3f coinBG = { c.x - rx * hl, c.y - hh, c.z - rz * hl };
+                        const NkVec3f coinBD = { c.x + rx * hl, c.y - hh, c.z + rz * hl };
+                        const NkVec3f coinHD = { c.x + rx * hl, c.y + hh, c.z + rz * hl };
+                        const NkVec3f coinHG = { c.x - rx * hl, c.y + hh, c.z - rz * hl };
+                        Quad(r2d, vue, p, coinBG, coinBD, coinHD, coinHG, couleur);
                         if (texte != nullptr && police.IsValid() && ctx.panneauLisible && ctx.panneau.lignes.Size() > 0) {
-                                const NkVec3f local[4] = {
-                                        VersOeil(vue, { c.x - hl, c.y - hh, c.z }),
-                                        VersOeil(vue, { c.x + hl, c.y - hh, c.z }),
-                                        VersOeil(vue, { c.x + hl, c.y + hh, c.z }),
-                                        VersOeil(vue, { c.x - hl, c.y + hh, c.z })
-                                };
-                                bool devant = true;
-                                for (int32 i = 0; i < 4; ++i)
-                                        if (local[i].z > -kProche) devant = false;
-                                if (devant) {
-                                        const NkVec2f coins[4] = {
-                                                Projeter(vue, p, local[0]), Projeter(vue, p, local[1]),
-                                                Projeter(vue, p, local[2]), Projeter(vue, p, local[3])
+                                // Chaque ligne est placee d'apres ses propres points 3D, projetes dans cet oeil.
+                                const usize n = ctx.panneau.lignes.Size();
+                                const float32 marge = 0.92f;
+                                const float32 pasLigne = (2.f * hh) / (float32)n;
+                                for (usize i = 0; i < n; ++i) {
+                                        const float32 yc = c.y + hh - ((float32)i + 0.5f) * pasLigne;
+                                        const float32 yh = yc + pasLigne * 0.5f, yb = yc - pasLigne * 0.5f;
+                                        const NkVec3f g = VersOeil(vue, { c.x - rx * hl * marge, yc, c.z - rz * hl * marge });
+                                        const NkVec3f d = VersOeil(vue, { c.x + rx * hl * marge, yc, c.z + rz * hl * marge });
+                                        const NkVec3f h = VersOeil(vue, { c.x, yh, c.z });
+                                        const NkVec3f b = VersOeil(vue, { c.x, yb, c.z });
+                                        if (g.z > -kProche || d.z > -kProche || h.z > -kProche || b.z > -kProche) continue;
+                                        const NkVec2f pg = Projeter(vue, p, g), pd = Projeter(vue, p, d);
+                                        const NkVec2f ph = Projeter(vue, p, h), pb = Projeter(vue, p, b);
+                                        const float32 largeurLigne = pd.x - pg.x;
+                                        const float32 hauteurLigne = pb.y - ph.y;
+                                        if (largeurLigne <= 16.f || hauteurLigne <= 2.f) continue;
+                                        if (pg.x < p.x || pd.x > p.x + p.l || ph.y < p.y || pb.y > p.y + p.h) continue;
+                                        const NkString &ligne = ctx.panneau.lignes[i];
+                                        float32 taille = hauteurLigne * 0.62f;
+                                        NkVec2f mesure = texte->CalcTextSize(ligne.CStr(), police, taille);
+                                        const float32 largeurMax = largeurLigne - 12.f;
+                                        if (mesure.x > largeurMax && mesure.x > 0.f) {
+                                                taille *= largeurMax / mesure.x;
+                                                mesure = texte->CalcTextSize(ligne.CStr(), police, taille);
+                                        }
+                                        const NkVec2f position = {
+                                                (pg.x + pd.x) * 0.5f - mesure.x * 0.5f,
+                                                (ph.y + pb.y) * 0.5f - mesure.y * 0.5f
                                         };
-                                        float32 gauche = coins[0].x, droite = coins[0].x;
-                                        float32 haut = coins[0].y, bas = coins[0].y;
-                                        for (int32 i = 1; i < 4; ++i) {
-                                                if (coins[i].x < gauche) gauche = coins[i].x;
-                                                if (coins[i].x > droite) droite = coins[i].x;
-                                                if (coins[i].y < haut) haut = coins[i].y;
-                                                if (coins[i].y > bas) bas = coins[i].y;
-                                        }
-                                        if (gauche < p.x + 8.f) gauche = p.x + 8.f;
-                                        if (droite > p.x + p.l - 8.f) droite = p.x + p.l - 8.f;
-                                        if (haut < p.y + 8.f) haut = p.y + 8.f;
-                                        if (bas > p.y + p.h - 8.f) bas = p.y + p.h - 8.f;
-                                        const float32 largeurTexte = droite - gauche;
-                                        const float32 hauteurLigne = (bas - haut) / (float32)ctx.panneau.lignes.Size();
-                                        if (largeurTexte > 0.f && hauteurLigne > 0.f) {
-                                                for (usize i = 0; i < ctx.panneau.lignes.Size(); ++i) {
-                                                        const NkString &ligne = ctx.panneau.lignes[i];
-                                                        float32 taille = hauteurLigne * 0.62f;
-                                                        NkVec2f mesure = texte->CalcTextSize(ligne.CStr(), police, taille);
-                                                        const float32 largeurMax = largeurTexte > 12.f ? largeurTexte - 12.f : largeurTexte;
-                                                        if (mesure.x > largeurMax && mesure.x > 0.f) {
-                                                                taille *= largeurMax / mesure.x;
-                                                                mesure = texte->CalcTextSize(ligne.CStr(), police, taille);
-                                                        }
-                                                        const NkVec2f position = {
-                                                                gauche + (largeurTexte - mesure.x) * 0.5f,
-                                                                haut + (float32)i * hauteurLigne + (hauteurLigne - mesure.y) * 0.5f
-                                                        };
-                                                        texte->DrawText(position, ligne.CStr(), police, taille, 0xF4F8FFFF);
-                                                }
-                                        }
+                                        texte->DrawText(position, ligne.CStr(), police, taille, 0xF4F8FFFF);
                                 }
                         }
                 }
