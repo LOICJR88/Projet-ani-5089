@@ -10,6 +10,7 @@
 #include "NKRHI/Core/NkDeviceFactory.h"
 #include "NKRenderer/NkRenderer.h"
 #include "NKRenderer/Tools/Render2D/NkRender2D.h"
+#include "NKRenderer/Tools/Text/NkTextRenderer.h"
 
 #include "NKXR/NKXR.h"
 #include "NKAudio/NkAudio.h"
@@ -180,7 +181,8 @@ namespace {
                                 if (!(i & bits[k])) SegmentLocal(r2d, vue, p, l[i], l[i | bits[k]], couleur);
         }
 
-        void DessinerOeil(NkRender2D *r2d, const nkxr::NkXrView &vueBrute, const Panneau &p, const Contexte &ctx) {
+        void DessinerOeil(NkRender2D *r2d, NkTextRenderer *texte, NkFontHandle police,
+                          const nkxr::NkXrView &vueBrute, const Panneau &p, const Contexte &ctx) {
                 // La teleportation decale le monde : on decale la vue de la meme quantite.
                 nkxr::NkXrView vue = vueBrute;
                 vue.position = vue.position + ctx.decalage;
@@ -237,7 +239,7 @@ namespace {
                         }
                 }
 
-                // Panneau d'aide : un cadre vertical (texte a venir).
+                // Panneau d'aide : cadre et texte projetes pour chaque oeil.
                 {
                         const NkVec3f c = DepuisEquipe(ctx.panneau.position);
                         const float32 hl = ctx.panneau.largeur * 0.5f, hh = ctx.panneau.hauteur * 0.5f;
@@ -245,6 +247,54 @@ namespace {
                                                                    : NkVec4f{ 0.50f, 0.50f, 0.55f, 1.f };
                         Quad(r2d, vue, p, { c.x - hl, c.y - hh, c.z }, { c.x + hl, c.y - hh, c.z },
                                  { c.x + hl, c.y + hh, c.z }, { c.x - hl, c.y + hh, c.z }, couleur);
+                        if (texte != nullptr && police.IsValid() && ctx.panneauLisible && ctx.panneau.lignes.Size() > 0) {
+                                const NkVec3f local[4] = {
+                                        VersOeil(vue, { c.x - hl, c.y - hh, c.z }),
+                                        VersOeil(vue, { c.x + hl, c.y - hh, c.z }),
+                                        VersOeil(vue, { c.x + hl, c.y + hh, c.z }),
+                                        VersOeil(vue, { c.x - hl, c.y + hh, c.z })
+                                };
+                                bool devant = true;
+                                for (int32 i = 0; i < 4; ++i)
+                                        if (local[i].z > -kProche) devant = false;
+                                if (devant) {
+                                        const NkVec2f coins[4] = {
+                                                Projeter(vue, p, local[0]), Projeter(vue, p, local[1]),
+                                                Projeter(vue, p, local[2]), Projeter(vue, p, local[3])
+                                        };
+                                        float32 gauche = coins[0].x, droite = coins[0].x;
+                                        float32 haut = coins[0].y, bas = coins[0].y;
+                                        for (int32 i = 1; i < 4; ++i) {
+                                                if (coins[i].x < gauche) gauche = coins[i].x;
+                                                if (coins[i].x > droite) droite = coins[i].x;
+                                                if (coins[i].y < haut) haut = coins[i].y;
+                                                if (coins[i].y > bas) bas = coins[i].y;
+                                        }
+                                        if (gauche < p.x + 8.f) gauche = p.x + 8.f;
+                                        if (droite > p.x + p.l - 8.f) droite = p.x + p.l - 8.f;
+                                        if (haut < p.y + 8.f) haut = p.y + 8.f;
+                                        if (bas > p.y + p.h - 8.f) bas = p.y + p.h - 8.f;
+                                        const float32 largeurTexte = droite - gauche;
+                                        const float32 hauteurLigne = (bas - haut) / (float32)ctx.panneau.lignes.Size();
+                                        if (largeurTexte > 0.f && hauteurLigne > 0.f) {
+                                                for (usize i = 0; i < ctx.panneau.lignes.Size(); ++i) {
+                                                        const NkString &ligne = ctx.panneau.lignes[i];
+                                                        float32 taille = hauteurLigne * 0.62f;
+                                                        NkVec2f mesure = texte->CalcTextSize(ligne.CStr(), police, taille);
+                                                        const float32 largeurMax = largeurTexte > 12.f ? largeurTexte - 12.f : largeurTexte;
+                                                        if (mesure.x > largeurMax && mesure.x > 0.f) {
+                                                                taille *= largeurMax / mesure.x;
+                                                                mesure = texte->CalcTextSize(ligne.CStr(), police, taille);
+                                                        }
+                                                        const NkVec2f position = {
+                                                                gauche + (largeurTexte - mesure.x) * 0.5f,
+                                                                haut + (float32)i * hauteurLigne + (hauteurLigne - mesure.y) * 0.5f
+                                                        };
+                                                        texte->DrawText(position, ligne.CStr(), police, taille, 0xF4F8FFFF);
+                                                }
+                                        }
+                                }
+                        }
                 }
 
                 // Point vise au sol (destination de la teleportation).
@@ -338,6 +388,8 @@ int nkmain(const NkEntryState &state) {
         logger.Infof("[MaChambreVR] API graphique : %s ; systeme XR : %s ; vsync : %s ; yeux dessines : %s\n",
                                  NkGraphicsApiName(devInit.api), session->GetSystemInfo().systemName, kVsync ? "oui" : "non",
                                  unOeil ? "un seul (gauche)" : "deux");
+        NkTextRenderer *textePanneau = rEcran->GetTextRenderer();
+        const NkFontHandle policePanneau = textePanneau != nullptr ? textePanneau->GetDefaultFont() : NkFontHandle::Null();
 
         // Son place : un bruit rose en boucle, genere dans le code, qui sort de la fenetre (HRTF).
         // L'ecouteur reste fixe a l'origine, regardant vers -z ; c'est la position de la source qui est
@@ -542,7 +594,7 @@ int nkmain(const NkEntryState &state) {
                                                 r2d->FillRect({ panneaux[oeil].x, panneaux[oeil].y, panneaux[oeil].l, panneaux[oeil].h },
                                                                           { 0.06f, 0.07f, 0.10f, 1.f });
                                         else if (vuesOk)
-                                                DessinerOeil(r2d, vues[oeil], panneaux[oeil], ctx);
+                                                DessinerOeil(r2d, textePanneau, policePanneau, vues[oeil], panneaux[oeil], ctx);
                                         else
                                                 r2d->FillRect({ panneaux[oeil].x, panneaux[oeil].y, panneaux[oeil].l, panneaux[oeil].h },
                                                                           { 0.2f, 0.05f, 0.05f, 1.f });
