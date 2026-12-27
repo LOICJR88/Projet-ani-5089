@@ -1,28 +1,21 @@
-# Interaction et déplacement
+# Interaction et deplacement
 
-Les descriptions de meubles sont dans `assets/objets/*.nko`. Une description utilise des mètres et contient `id`, `nom`, `dimensions` (largeur, hauteur, profondeur) et `position` (centre de la boîte, coordonnées de la pièce). Les positions initiales de ces fichiers sont provisoires : elles ne sont pas des mesures au ruban et doivent être recalées dans le simulateur sur les photos et le plan de `docs/PIECE.md`.
+Les descriptions des meubles sont dans `assets/objets/*.nko`. Elles utilisent des metres et contiennent `id`, `nom`, `dimensions` (largeur, hauteur, profondeur) et `position` (centre de la boite). `SceneObjets::ChargerDepuisDossier` les charge avec les types `NkString` et `NkVector`, refuse les identifiants dupliques et verifie les dimensions.
 
-`SceneObjets::ChargerDepuisDossier` charge les descriptions et refuse les identifiants dupliqués ou les dimensions invalides. `SaisieObjets` fournit la sélection par rayon, la prise, le suivi de la main et la pose.
+## Conventions de placement
 
-Le premier déplacement est la téléportation par pointage vers le sol. La destination est limitée au rectangle de la chambre (3,71 m par 2,44 m) et à une portée maximale configurable. La tête et la main sont fournies par la boucle VR qui intègre ces modules.
+Les positions sont exprimees en metres dans le repere de la piece. La coordonnee `position` indique le centre de l'objet; la pose au sol calcule donc `y` a partir de la moitie de sa hauteur.
 
-Ces sources constituent la logique de module. Le dépôt n'a pas encore de boucle d'application ni de configuration de compilation : le branchement aux poses NKXR, aux événements de commande et à l'affichage des objets reste à faire dans le module de pièce.
+Le ventilateur est centre en `(0.209, 0.589, 0.324)`. Sa base a un rayon de `0.174 m`, ce qui laisse `0.035 m` jusqu'au mur en x et `0.150 m` jusqu'au mur en z.
 
-## Branchement dans la boucle de pièce
+Les positions mesurees ne portent pas de marqueur provisoire dans les descriptions `.nko`.
 
-Charger les descriptions une fois au démarrage. Le chemin est relatif au répertoire de lancement du simulateur et peut être remplacé par le chemin de ressources choisi par l'application.
+`SaisieObjets` fournit la selection par rayon, la prise, le suivi de la main et la pose. La boucle appelle `ObjetSousRayon(rayon, scene, idTrouve)`, puis `Saisir(id, positionMain, scene)`. Tant que l'objet est tenu, elle appelle `MettreAJourMain`; au relachement, elle appelle `Poser(id, scene)`. La pose remet le centre de l'objet a mi-hauteur pour le poser sur le sol.
 
-```cpp
-projet::interaction::SceneObjets scene;
-std::string erreur;
-if (!scene.ChargerDepuisDossier("assets/objets", erreur)) {
-    std::cerr << erreur << '\n';
-    return false;
-}
-```
+`ObjetSousRayon` renvoie `true` si un objet est touche et ecrit son identifiant dans `idTrouve`; en cas d'echec, la sortie est vide.
 
-À chaque mise à jour, construire un `Rayon` depuis la pose de pointage fournie par NKXR. À l'appui de la commande de saisie, appeler `ObjetSousRayon`, puis `Saisir` avec la pose de la main. Tant que l'objet est tenu, appeler `MettreAJourMain`; au relâchement, appeler `Poser`. La boucle de pièce reste responsable de dessiner les boîtes ou les modèles correspondants à `scene.Objets()`.
+Le premier deplacement est la teleportation par pointage vers le sol. La destination est limitee au rectangle de la chambre (3,71 m par 2,44 m) et a une portee maximale configurable.
 
-Pour le déplacement, appeler `TeleportationParPointage::Teleporter` sur le rayon de pointage. La fonction ne modifie pas la position du joueur si le rayon ne touche pas le sol dans les limites de la chambre. Le déplacement continu reste à ajouter comme second mode de l'étude.
+Le panneau d'aide est fourni par `projet::panneau::CreerPanneauAccueil()`. `TexteDuPanneau` renvoie un `NkString`; `position`, `largeur` et `hauteur` definissent son placement, et `EstLisibleDepuis` teste la distance de lecture.
 
-Le panneau est fourni par `projet::interface::CreerPanneauAccueil()`. La boucle d'affichage peut utiliser `TexteDuPanneau` pour le contenu, `position`, `largeur` et `hauteur` pour son placement, et `EstLisibleDepuis` pour ne l'afficher qu'à une distance adaptée.
+`NkRender2D` ne propose pas de fonction de dessin de texte. Le kit expose `NkTextRenderer::DrawText(NkVec2f pos, const char *text, NkFontHandle font, float32 size, uint32 colorRGBA = 0xFFFFFFFF)` dans `NKRenderer/Tools/Text/NkTextRenderer.h`.

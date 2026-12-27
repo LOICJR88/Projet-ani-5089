@@ -1,9 +1,7 @@
 #include "panneau.hpp"
 
 #include <cmath>
-#include <sstream>
-
-namespace projet::interface {
+namespace projet::panneau {
 
 PanneauAide CreerPanneauAccueil() {
     return {{1.855F, 1.65F, 0.12F}, 0.9F, 0.55F, 2.5F,
@@ -11,13 +9,13 @@ PanneauAide CreerPanneauAccueil() {
              "Clic droit maintenu = déplacer un objet"}};
 }
 
-std::string TexteDuPanneau(const PanneauAide &panneau) {
-    std::ostringstream texte;
-    for (std::size_t i = 0; i < panneau.lignes.size(); ++i) {
-        if (i != 0) texte << '\n';
-        texte << panneau.lignes[i];
+nkentseu::NkString TexteDuPanneau(const PanneauAide &panneau) {
+    nkentseu::NkString texte;
+    for (nkentseu::NkVector<nkentseu::NkString>::SizeType i = 0; i < panneau.lignes.Size(); ++i) {
+        if (i != 0) texte.Append('\n');
+        texte.Append(panneau.lignes[i]);
     }
-    return texte.str();
+    return texte;
 }
 
 bool EstLisibleDepuis(const PanneauAide &panneau,

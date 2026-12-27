@@ -1,12 +1,11 @@
 #include "interaction.hpp"
 
-#include <algorithm>
+#include "NKFileSystem/NkDirectory.h"
+#include "NKFileSystem/NkFile.h"
+
 #include <cmath>
-#include <fstream>
-#include <iomanip>
-#include <limits>
-#include <sstream>
-#include <utility>
+#include <cstdlib>
+#include <cstring>
 
 namespace projet::interaction {
 namespace {
@@ -20,17 +19,17 @@ bool IntersecteBoite(const Rayon &rayon, const ObjetInteractif &objet, float &di
     const float origine[3] = {rayon.origine.x, rayon.origine.y, rayon.origine.z};
     const float direction[3] = {rayon.direction.x, rayon.direction.y, rayon.direction.z};
     float proche = 0.0F;
-    float loin = std::numeric_limits<float>::max();
+    float loin = 1.0e30F;
     for (int axe = 0; axe < 3; ++axe) {
-        if (std::abs(direction[axe]) < 0.000001F) {
+        if (std::fabs(direction[axe]) < 0.000001F) {
             if (origine[axe] < minimum[axe] || origine[axe] > maximum[axe]) return false;
             continue;
         }
         float a = (minimum[axe] - origine[axe]) / direction[axe];
         float b = (maximum[axe] - origine[axe]) / direction[axe];
-        if (a > b) std::swap(a, b);
-        proche = std::max(proche, a);
-        loin = std::min(loin, b);
+        if (a > b) { const float temp = a; a = b; b = temp; }
+        if (a > proche) proche = a;
+        if (b < loin) loin = b;
         if (proche > loin) return false;
     }
     if (loin < 0.0F) return false;
@@ -38,39 +37,65 @@ bool IntersecteBoite(const Rayon &rayon, const ObjetInteractif &objet, float &di
     return true;
 }
 
-bool LireObjet(const std::filesystem::path &fichier, ObjetInteractif &objet, std::string &erreur) {
-    std::ifstream entree(fichier);
-    if (!entree) {
-        erreur = "Impossible d'ouvrir " + fichier.string();
+bool LireNombre(const char *&curseur, float &valeur) {
+    while (*curseur == ' ' || *curseur == '\t') ++curseur;
+    char *fin = nullptr;
+    valeur = std::strtof(curseur, &fin);
+    if (fin == curseur) return false;
+    curseur = fin;
+    return true;
+}
+
+bool LireObjet(const char *fichier, ObjetInteractif &objet, nkentseu::NkString &erreur) {
+    const nkentseu::NkString contenu = nkentseu::NkFile::ReadAllText(fichier);
+    if (contenu.Empty()) {
+        erreur = "Impossible de lire ";
+        erreur.Append(fichier);
         return false;
     }
     bool idLu = false;
     bool nomLu = false;
     bool dimensionsLues = false;
     bool positionLue = false;
-    std::string ligne;
-    while (std::getline(entree, ligne)) {
-        if (ligne.empty()) continue;
-        std::istringstream champs(ligne);
-        std::string cle;
-        champs >> cle;
-        if (cle == "id") {
-            champs >> objet.id;
-            idLu = !objet.id.empty();
-        } else if (cle == "nom") {
-            champs >> std::quoted(objet.nom);
-            nomLu = !objet.nom.empty();
-        } else if (cle == "dimensions") {
-            champs >> objet.dimensions.largeur >> objet.dimensions.hauteur >> objet.dimensions.profondeur;
-            dimensionsLues = static_cast<bool>(champs);
-        } else if (cle == "position") {
-            champs >> objet.position.x >> objet.position.y >> objet.position.z;
-            positionLue = static_cast<bool>(champs);
+    const char *curseur = contenu.CStr();
+    while (*curseur) {
+        while (*curseur == '\r' || *curseur == '\n' || *curseur == ' ' || *curseur == '\t') ++curseur;
+        const char *debut = curseur;
+        while (*curseur && *curseur != '\r' && *curseur != '\n') ++curseur;
+        const nkentseu::NkString ligne(debut, static_cast<nkentseu::NkString::SizeType>(curseur - debut));
+        const char *texte = ligne.CStr();
+        if (std::strncmp(texte, "id ", 3) == 0) {
+            texte += 3;
+            while (*texte == ' ' || *texte == '\t') ++texte;
+            const char *fin = texte;
+            while (*fin && *fin != ' ' && *fin != '\t') ++fin;
+            objet.id = nkentseu::NkString(texte, static_cast<nkentseu::NkString::SizeType>(fin - texte));
+            idLu = objet.id.Length() != 0;
+        } else if (std::strncmp(texte, "nom ", 4) == 0) {
+            texte += 4;
+            while (*texte == ' ' || *texte == '\t') ++texte;
+            if (*texte == '"') {
+                const char *debutNom = ++texte;
+                while (*texte && *texte != '"') ++texte;
+                objet.nom = nkentseu::NkString(debutNom, static_cast<nkentseu::NkString::SizeType>(texte - debutNom));
+                nomLu = objet.nom.Length() != 0;
+            }
+        } else if (std::strncmp(texte, "dimensions ", 11) == 0) {
+            texte += 11;
+            dimensionsLues = LireNombre(texte, objet.dimensions.largeur) &&
+                             LireNombre(texte, objet.dimensions.hauteur) &&
+                             LireNombre(texte, objet.dimensions.profondeur);
+        } else if (std::strncmp(texte, "position ", 9) == 0) {
+            texte += 9;
+            positionLue = LireNombre(texte, objet.position.x) &&
+                          LireNombre(texte, objet.position.y) &&
+                          LireNombre(texte, objet.position.z);
         }
     }
     if (!idLu || !nomLu || !dimensionsLues || !positionLue ||
         objet.dimensions.largeur <= 0.0F || objet.dimensions.hauteur <= 0.0F || objet.dimensions.profondeur <= 0.0F) {
-        erreur = "Description d'objet invalide : " + fichier.string();
+        erreur = "Description d'objet invalide : ";
+        erreur.Append(fichier);
         return false;
     }
     return true;
@@ -78,72 +103,84 @@ bool LireObjet(const std::filesystem::path &fichier, ObjetInteractif &objet, std
 
 }
 
-bool SceneObjets::ChargerDepuisDossier(const std::filesystem::path &dossier, std::string &erreur) {
-    std::vector<ObjetInteractif> charges;
-    std::error_code code;
-    if (!std::filesystem::is_directory(dossier, code) || code) {
-        erreur = "Dossier d'objets introuvable : " + dossier.string();
+bool SceneObjets::ChargerDepuisDossier(const char *dossier, nkentseu::NkString &erreur) {
+    if (!nkentseu::NkDirectory::Exists(dossier)) {
+        erreur = "Dossier d'objets introuvable : ";
+        erreur.Append(dossier);
         return false;
     }
-    for (const auto &entree : std::filesystem::directory_iterator(dossier, code)) {
-        if (code) {
-            erreur = "Lecture du dossier impossible : " + dossier.string();
-            return false;
-        }
-        if (!entree.is_regular_file() || entree.path().extension() != ".nko") continue;
+    nkentseu::NkVector<ObjetInteractif> charges;
+    const nkentseu::NkVector<nkentseu::NkString> fichiers = nkentseu::NkDirectory::GetFiles(dossier, "*.nko");
+    for (nkentseu::NkVector<nkentseu::NkString>::SizeType i = 0; i < fichiers.Size(); ++i) {
         ObjetInteractif objet;
-        if (!LireObjet(entree.path(), objet, erreur)) return false;
-        const auto doublon = std::find_if(charges.begin(), charges.end(), [&](const ObjetInteractif &existant) {
-            return existant.id == objet.id;
-        });
-        if (doublon != charges.end()) {
-            erreur = "Identifiant d'objet en double : " + objet.id;
-            return false;
+        if (!LireObjet(fichiers[i].CStr(), objet, erreur)) return false;
+        for (nkentseu::NkVector<ObjetInteractif>::SizeType j = 0; j < charges.Size(); ++j) {
+            if (charges[j].id == objet.id) {
+                erreur = "Identifiant d'objet en double : ";
+                erreur.Append(objet.id);
+                return false;
+            }
         }
-        charges.push_back(std::move(objet));
+        charges.PushBack(objet);
     }
-    if (charges.size() < 5) {
+    if (charges.Size() < 5) {
         erreur = "Le dossier doit contenir au moins cinq descriptions .nko";
         return false;
     }
-    std::sort(charges.begin(), charges.end(), [](const ObjetInteractif &a, const ObjetInteractif &b) {
-        return a.id < b.id;
-    });
-    objets_ = std::move(charges);
-    erreur.clear();
+    for (nkentseu::NkVector<ObjetInteractif>::SizeType i = 1; i < charges.Size(); ++i) {
+        nkentseu::NkVector<ObjetInteractif>::SizeType j = i;
+        while (j > 0 && charges[j].id < charges[j - 1].id) {
+            ObjetInteractif temp = charges[j];
+            charges[j] = charges[j - 1];
+            charges[j - 1] = temp;
+            --j;
+        }
+    }
+    objets_ = charges;
+    erreur.Clear();
     return true;
 }
 
-const std::vector<ObjetInteractif> &SceneObjets::Objets() const noexcept { return objets_; }
-std::vector<ObjetInteractif> &SceneObjets::Objets() noexcept { return objets_; }
+const nkentseu::NkVector<ObjetInteractif> &SceneObjets::Objets() const noexcept { return objets_; }
+nkentseu::NkVector<ObjetInteractif> &SceneObjets::Objets() noexcept { return objets_; }
 
-std::optional<std::string> SaisieObjets::ObjetSousRayon(const Rayon &rayon, const SceneObjets &scene) const {
-    float distancePlusProche = std::numeric_limits<float>::max();
-    std::optional<std::string> resultat;
-    for (const ObjetInteractif &objet : scene.Objets()) {
+bool SaisieObjets::ObjetSousRayon(const Rayon &rayon, const SceneObjets &scene,
+                                  nkentseu::NkString &idTrouve) const {
+    float distancePlusProche = 1.0e30F;
+    bool trouve = false;
+    idTrouve.Clear();
+    const nkentseu::NkVector<ObjetInteractif> &objets = scene.Objets();
+    for (nkentseu::NkVector<ObjetInteractif>::SizeType i = 0; i < objets.Size(); ++i) {
+        const ObjetInteractif &objet = objets[i];
         float distance = 0.0F;
         if (!objet.saisi && IntersecteBoite(rayon, objet, distance) && distance < distancePlusProche) {
             distancePlusProche = distance;
-            resultat = objet.id;
+            idTrouve = objet.id;
+            trouve = true;
         }
     }
-    return resultat;
+    return trouve;
 }
 
-bool SaisieObjets::Saisir(const std::string &id, Vec3 positionMain, SceneObjets &scene) const {
-    const auto objet = std::find_if(scene.Objets().begin(), scene.Objets().end(), [&](const ObjetInteractif &candidat) {
-        return candidat.id == id;
-    });
-    if (objet == scene.Objets().end() || objet->saisi) return false;
-    objet->saisi = true;
-    objet->decalageMain = {objet->position.x - positionMain.x,
-                           objet->position.y - positionMain.y,
-                           objet->position.z - positionMain.z};
-    return true;
+bool SaisieObjets::Saisir(const nkentseu::NkString &id, Vec3 positionMain, SceneObjets &scene) const {
+    nkentseu::NkVector<ObjetInteractif> &objets = scene.Objets();
+    for (nkentseu::NkVector<ObjetInteractif>::SizeType i = 0; i < objets.Size(); ++i) {
+        ObjetInteractif &objet = objets[i];
+        if (objet.id != id) continue;
+        if (objet.saisi) return false;
+        objet.saisi = true;
+        objet.decalageMain = {objet.position.x - positionMain.x,
+                              objet.position.y - positionMain.y,
+                              objet.position.z - positionMain.z};
+        return true;
+    }
+    return false;
 }
 
 void SaisieObjets::MettreAJourMain(Vec3 positionMain, SceneObjets &scene) const {
-    for (ObjetInteractif &objet : scene.Objets()) {
+    nkentseu::NkVector<ObjetInteractif> &objets = scene.Objets();
+    for (nkentseu::NkVector<ObjetInteractif>::SizeType i = 0; i < objets.Size(); ++i) {
+        ObjetInteractif &objet = objets[i];
         if (!objet.saisi) continue;
         objet.position = {positionMain.x + objet.decalageMain.x,
                           positionMain.y + objet.decalageMain.y,
@@ -151,14 +188,17 @@ void SaisieObjets::MettreAJourMain(Vec3 positionMain, SceneObjets &scene) const 
     }
 }
 
-bool SaisieObjets::Poser(const std::string &id, SceneObjets &scene) const {
-    const auto objet = std::find_if(scene.Objets().begin(), scene.Objets().end(), [&](const ObjetInteractif &candidat) {
-        return candidat.id == id;
-    });
-    if (objet == scene.Objets().end() || !objet->saisi) return false;
-    objet->position.y = objet->dimensions.hauteur * 0.5F;
-    objet->saisi = false;
-    return true;
+bool SaisieObjets::Poser(const nkentseu::NkString &id, SceneObjets &scene) const {
+    nkentseu::NkVector<ObjetInteractif> &objets = scene.Objets();
+    for (nkentseu::NkVector<ObjetInteractif>::SizeType i = 0; i < objets.Size(); ++i) {
+        ObjetInteractif &objet = objets[i];
+        if (objet.id != id) continue;
+        if (!objet.saisi) return false;
+        objet.position.y = objet.dimensions.hauteur * 0.5F;
+        objet.saisi = false;
+        return true;
+    }
+    return false;
 }
 
 }

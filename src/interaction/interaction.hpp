@@ -1,9 +1,7 @@
 #pragma once
 
-#include <filesystem>
-#include <optional>
-#include <string>
-#include <vector>
+#include "NKContainers/Sequential/NkVector.h"
+#include "NKContainers/String/NkString.h"
 
 namespace projet::interaction {
 
@@ -25,8 +23,8 @@ struct Rayon {
 };
 
 struct ObjetInteractif {
-    std::string id;
-    std::string nom;
+    nkentseu::NkString id;
+    nkentseu::NkString nom;
     Dimensions dimensions;
     Vec3 position;
     bool saisi = false;
@@ -35,20 +33,20 @@ struct ObjetInteractif {
 
 class SceneObjets {
 public:
-    bool ChargerDepuisDossier(const std::filesystem::path &dossier, std::string &erreur);
-    const std::vector<ObjetInteractif> &Objets() const noexcept;
-    std::vector<ObjetInteractif> &Objets() noexcept;
+    bool ChargerDepuisDossier(const char *dossier, nkentseu::NkString &erreur);
+    const nkentseu::NkVector<ObjetInteractif> &Objets() const noexcept;
+    nkentseu::NkVector<ObjetInteractif> &Objets() noexcept;
 
 private:
-    std::vector<ObjetInteractif> objets_;
+    nkentseu::NkVector<ObjetInteractif> objets_;
 };
 
 class SaisieObjets {
 public:
-    std::optional<std::string> ObjetSousRayon(const Rayon &rayon, const SceneObjets &scene) const;
-    bool Saisir(const std::string &id, Vec3 positionMain, SceneObjets &scene) const;
+    bool ObjetSousRayon(const Rayon &rayon, const SceneObjets &scene, nkentseu::NkString &idTrouve) const;
+    bool Saisir(const nkentseu::NkString &id, Vec3 positionMain, SceneObjets &scene) const;
     void MettreAJourMain(Vec3 positionMain, SceneObjets &scene) const;
-    bool Poser(const std::string &id, SceneObjets &scene) const;
+    bool Poser(const nkentseu::NkString &id, SceneObjets &scene) const;
 };
 
 }
