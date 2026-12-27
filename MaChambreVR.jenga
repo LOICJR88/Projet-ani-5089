@@ -1,8 +1,21 @@
+from pathlib import Path
 from Jenga import *
 
 with workspace("MaChambreVR", location="."):
     configurations(["Debug", "Release"])
-    loadkit("R3D")
+    kit_local = Path("Kits/R3D/R3D.jenga")
+    kit_installe = Path.home() / "nkentseu" / "Kits" / "R3D" / "R3D.jenga"
+    useconfig(str(kit_local if kit_local.exists() else kit_installe))
+    outils = Path.home() / "AppData" / "Local" / "Programs" / "NKCode" / "tools" / "compilers" / "llvm-mingw" / "bin"
+    with toolchain("nk-windows-clang-mingw", "clang"):
+        settarget("Windows", "x86_64", "mingw")
+        targettriple("x86_64-w64-windows-gnu")
+        ccompiler(str(outils / "clang.exe"))
+        cppcompiler(str(outils / "clang++.exe"))
+        linker(str(outils / "clang++.exe"))
+        archiver(str(outils / "llvm-ar.exe"))
+        cflags(["--target=x86_64-w64-windows-gnu"])
+        cxxflags(["--target=x86_64-w64-windows-gnu"])
     with project("MaChambreVR"):
         consoleapp()
         language("C++")
