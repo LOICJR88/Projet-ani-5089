@@ -3,6 +3,7 @@
 #include "NKWindow/Core/NkWindowConfig.h"
 #include "NKEvent/NkEventSystem.h"
 #include "NKEvent/NkWindowEvent.h"
+#include "NKEvent/NkKeyboardEvent.h"
 #include "NKLogger/NkLog.h"
 #include "NKMath/NkFunctions.h"
 #include "NKTime/NkChrono.h"
@@ -317,13 +318,58 @@ namespace {
                 }
                 return false;
         }
+        // Vrai si l'option nom est suivie de la valeur, par exemple --mode continu.
+        bool OptionEgale(const NkEntryState &state, const char *nom, const char *valeur) {
+                for (usize i = 0; i + 1 < state.args.Size(); ++i) {
+                        if (state.args[i] == nom && state.args[i + 1] == valeur) return true;
+                }
+                return false;
+        }
 
+        float32 Borne(float32 v, float32 bas, float32 haut) {
+                return v < bas ? bas : (v > haut ? haut : v);
+        }
+
+        float32 Dist2D(float32 ax, float32 az, float32 bx, float32 bz) {
+                const float32 dx = ax - bx, dz = az - bz;
+                return NkSqrt(dx * dx + dz * dz);
+        }
+
+        // Touches suivies pour le mode continu et pour lancer une passe de l'etude.
+        struct Touches {
+                bool avant = false, arriere = false, gauche = false, droite = false;
+                bool espace = false;
+        };
+
+        void MajTouche(Touches &t, NkKey touche, bool enfoncee) {
+                if (touche == NkKey::NK_UP || touche == NkKey::NK_W) t.avant = enfoncee;
+                else if (touche == NkKey::NK_DOWN || touche == NkKey::NK_S) t.arriere = enfoncee;
+                else if (touche == NkKey::NK_LEFT || touche == NkKey::NK_A) t.gauche = enfoncee;
+                else if (touche == NkKey::NK_RIGHT || touche == NkKey::NK_D) t.droite = enfoncee;
+                else if (touche == NkKey::NK_SPACE && enfoncee) t.espace = true;
+        }
+
+        // Tache chronometree : porte (0) -> ventilateur (1) -> fenetre (2) -> retour a la porte (3) ; 4 = rien en cours.
+        struct Etude {
+                int32 passe = 0;
+                int32 etape = 4;
+                NkChrono chrono;
+        };
 }
 
 int nkmain(const NkEntryState &state) {
         const uint64 imagesMax = LireImages(state);
         // Mesure de S4 : avec --un-oeil, seul l'oeil gauche est dessine (l'autre moitie reste vide).
         const bool unOeil = LireOption(state, "--un-oeil");
+        // Etude de S5 : --mode continu (fleches) ou, par defaut, teleportation par pointage.
+        const bool modeContinu = OptionEgale(state, "--mode", "continu");
+        const char *nomMode = modeContinu ? "continu" : "teleportation";
+        // Points de la tache (repere de la piece) et distances qui comptent comme "toucher".
+        const float32 porteX = -piece::kLargeur * 0.5f + piece::kPorteCoin + piece::kPorteL * 0.5f;
+        const float32 porteZ = piece::kLongueur * 0.5f - 0.4f;
+        const float32 kRayonPorte = 0.5f, kRayonVentilateur = 0.45f, kRayonFenetre = 0.40f;
+        const float32 kVitesse = 1.4f;
+        logger.Infof("[ETUDE] mode : %s ; Espace = nouvelle passe\n", nomMode);
 
         NkWindowConfig cfg;
         cfg.title = "MaChambreVR (NKXR + NKRenderer)";
@@ -462,6 +508,8 @@ int nkmain(const NkEntryState &state) {
         NkString idTenu;
         float32 distanceSaisie = 1.f;
         int32 sourceVisee = -1;
+        Touches touches;
+        Etude etude;
         while (tourne && fenetre.IsOpen()) {
                 const NkElapsedTime periode = chronoPeriode.Reset();
                 if (image >= kEchauffement) gPeriode.Ajouter(periode.ToMilliseconds());
@@ -469,6 +517,8 @@ int nkmain(const NkEntryState &state) {
                 NkEvent *ev = nullptr;
                 while (NkEvents().PollEvent(ev)) {
                         if (ev->As<NkWindowCloseEvent>() != nullptr) tourne = false;
+                        if (auto *pression = ev->As<NkKeyPressEvent>()) MajTouche(touches, pression->GetKey(), true);
+                        if (auto *relache = ev->As<NkKeyReleaseEvent>()) MajTouche(touches, relache->GetKey(), false);
                 }
                 nkxr::NkXrEvent xe;
                 while (session->PollEvent(xe)) {
@@ -496,6 +546,23 @@ int nkmain(const NkEntryState &state) {
                                 session->GetActionStateBool(hGrab, sGrab);
 
                                 const NkVec3f tete = (vues[0].position + vues[1].position) * 0.5f;
+                                // Mode continu : les fleches deplacent la tete dans le plan horizontal, les murs la bloquent.
+                                if (modeContinu) {
+                                        const float32 dt = Borne((float32)(periode.ToMilliseconds() / 1000.0), 0.f, 0.1f);
+                                        const NkVec3f regard = vues[0].orientation * NkVec3f(0.f, 0.f, -1.f);
+                                        const float32 nr = NkSqrt(regard.x * regard.x + regard.z * regard.z);
+                                        if (nr > 0.001f) {
+                                                const float32 ax = regard.x / nr, az = regard.z / nr;
+                                                const float32 dx = -az, dz = ax;
+                                                const float32 av = (touches.avant ? 1.f : 0.f) - (touches.arriere ? 1.f : 0.f);
+                                                const float32 la = (touches.droite ? 1.f : 0.f) - (touches.gauche ? 1.f : 0.f);
+                                                ctx.decalage.x += (ax * av + dx * la) * kVitesse * dt;
+                                                ctx.decalage.z += (az * av + dz * la) * kVitesse * dt;
+                                        }
+                                        const float32 mx = piece::kLargeur * 0.5f - 0.2f, mz = piece::kLongueur * 0.5f - 0.2f;
+                                        ctx.decalage.x = Borne(tete.x + ctx.decalage.x, -mx, mx) - tete.x;
+                                        ctx.decalage.z = Borne(tete.z + ctx.decalage.z, -mz, mz) - tete.z;
+                                }
                                 nkxr::NkXrPose visee;
                                 NkVec3f origineStage = tete;
                                 NkVec3f dirStage = vues[0].orientation * NkVec3f(0.f, 0.f, -1.f);
@@ -521,13 +588,57 @@ int nkmain(const NkEntryState &state) {
                                 inter::Vec3 cibleEquipe;
                                 ctx.cibleValide = teleportation.Destination(rayon, cibleEquipe);
                                 if (ctx.cibleValide) ctx.cible = DepuisEquipe(cibleEquipe);
-                                if (sSelect.changed && sSelect.current && ctx.cibleValide) {
+                                if (!modeContinu && sSelect.changed && sSelect.current && ctx.cibleValide) {
                                         ctx.decalage.x = ctx.cible.x - tete.x;
                                         ctx.decalage.z = ctx.cible.z - tete.z;
                                         logger.Infof("[TELEPORT] arrivee en x %.2f z %.2f (piece)\n", (double)ctx.cible.x,
                                                                  (double)ctx.cible.z);
                                 }
-
+                                // --- Etude : porte -> ventilateur -> fenetre -> porte ---
+                                if (touches.espace) {
+                                        touches.espace = false;
+                                        ++etude.passe;
+                                        etude.etape = 0;
+                                        ctx.decalage.x = porteX - tete.x;
+                                        ctx.decalage.z = porteZ - tete.z;
+                                        logger.Infof("[ETUDE] mode %s ; passe %d : a la porte, le chrono part quand on la quitte\n",
+                                                                 nomMode, (int)etude.passe);
+                                }
+                                if (etude.etape < 4) {
+                                        const NkVec3f pos = tete + ctx.decalage;
+                                        const float32 dPorte = Dist2D(pos.x, pos.z, porteX, porteZ);
+                                        float32 ventX = 0.f, ventZ = 0.f;
+                                        for (const inter::ObjetInteractif &o : objets.Objets()) {
+                                                if (!(o.id == "ventilateur")) continue;
+                                                const NkVec3f c = DepuisEquipe(o.position);
+                                                ventX = c.x;
+                                                ventZ = c.z;
+                                        }
+                                        if (etude.etape == 0) {
+                                                if (dPorte > kRayonPorte) {
+                                                        etude.etape = 1;
+                                                        (void)etude.chrono.Reset();
+                                                        logger.Infof("[ETUDE] depart\n");
+                                                }
+                                        } else if (etude.etape == 1) {
+                                                if (Dist2D(pos.x, pos.z, ventX, ventZ) < kRayonVentilateur) {
+                                                        etude.etape = 2;
+                                                        logger.Infof("[ETUDE] ventilateur touche\n");
+                                                }
+                                        } else if (etude.etape == 2) {
+                                                if (Dist2D(pos.x, pos.z, piece::kSonX, piece::kSonZ) < kRayonFenetre) {
+                                                        etude.etape = 3;
+                                                        logger.Infof("[ETUDE] fenetre touchee\n");
+                                                }
+                                        } else if (etude.etape == 3) {
+                                                if (dPorte < kRayonPorte) {
+                                                        const double secondes = etude.chrono.Elapsed().ToMilliseconds() / 1000.0;
+                                                        etude.etape = 4;
+                                                        logger.Infof("[ETUDE] RESULTAT mode=%s passe=%d temps_s=%.2f\n", nomMode,
+                                                                                 (int)etude.passe, secondes);
+                                                }
+                                        }
+                                }
                                 // Saisie et pose des objets.
                                 if (!objetTenu) {
                                         NkString sous;
