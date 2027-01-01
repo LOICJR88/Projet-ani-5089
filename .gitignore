@@ -10,3 +10,4 @@ obj/
 *.zip
 logs/
 .nkcode/pyrightconfig.json
+sauvegarde/
