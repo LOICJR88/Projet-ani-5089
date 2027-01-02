@@ -1,1 +1,7 @@
 participant,ordre,mode,passe,temps_s,erreurs,date,machine
+P1,1,teleportation,1,31.68,0,2027-01-01,portable-loic
+P1,1,teleportation,2,38.47,0,2027-01-01,portable-loic
+P1,1,teleportation,3,28.68,0,2027-01-01,portable-loic
+P1,2,continu,1,34.77,5,2027-01-02,portable-loic
+P1,2,continu,2,13.87,0,2027-01-02,portable-loic
+P1,2,continu,3,13.47,0,2027-01-02,portable-loic
