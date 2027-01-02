@@ -3,3 +3,5 @@ P1,teleportation,5,oui
 P1,continu,3,non
 P2,teleportation,5,oui
 P2,continu,4,non
+P3,teleportation,5,non
+P3,continu,5,oui
